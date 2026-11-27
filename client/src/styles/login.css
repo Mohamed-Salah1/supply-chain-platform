@@ -1,0 +1,18 @@
+.lg{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);min-height:100vh;background:var(--bg)}
+.lg-hero{background:var(--ink-900);color:#e5f1ef;padding:36px 48px;display:flex;flex-direction:column;justify-content:space-between;gap:30px}
+.lg-hero h1{font-size:clamp(28px,3.4vw,44px);font-weight:800;max-width:15ch;line-height:1.08}
+.lg-hero p{margin-top:16px;max-width:42ch;color:#a9c8c7;font-size:15.5px;line-height:1.65}
+.lg-hero small{color:#6f9496}
+.lg-art{width:min(360px,100%);margin-top:30px}
+.lg-form{padding:28px 40px;display:flex;flex-direction:column;gap:20px;max-width:640px;width:100%;margin:0 auto}
+.lg-top{display:flex;justify-content:space-between}
+.lg-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:26px;box-shadow:var(--shadow)}
+.lg-card h2{font-size:26px;margin-bottom:6px}
+.lg-demo h3{font-size:16px}
+.lg-accounts{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:10px}
+.lg-accounts button{display:flex;gap:10px;align-items:center;text-align:start;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:9px 11px}
+.lg-accounts button:hover{border-color:var(--accent)}
+.lg-accounts button.sel{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.lg-accounts small{display:block;color:var(--text-3);font-size:11.5px;line-height:1.35;margin-top:2px}
+.lg-accounts em{font-style:normal;font-size:11px;padding:0 7px}
+@media(max-width:860px){.lg{grid-template-columns:1fr}.lg-hero{padding:24px}.lg-hero h1{max-width:none}.lg-art{display:none}.lg-form{padding:20px 16px}}

@@ -1,0 +1,227 @@
+{
+ "lateDelivery": {
+  "comparison": [
+   {
+    "Model": "Logistic Regression",
+    "Accuracy": 0.697,
+    "Precision": 0.85,
+    "Recall": 0.543,
+    "F1": 0.663
+   },
+   {
+    "Model": "Decision Tree (Base)",
+    "Accuracy": 0.697,
+    "Precision": 0.849,
+    "Recall": 0.544,
+    "F1": 0.663
+   },
+   {
+    "Model": "Decision Tree (Tuned)",
+    "Accuracy": 0.697,
+    "Precision": 0.849,
+    "Recall": 0.544,
+    "F1": 0.663
+   }
+  ],
+  "importance": [
+   {
+    "Feature": "Days for shipment (scheduled)",
+    "Base": 0.9974201357109972,
+    "Tuned": 0.9979443321824316
+   },
+   {
+    "Feature": "Customer Segment_CONSUMER",
+    "Base": 0.0003785200760944,
+    "Tuned": 0.0003750884422321
+   },
+   {
+    "Feature": "Customer State_ND",
+    "Base": 0.000368097208471,
+    "Tuned": 0.0003667012363391
+   },
+   {
+    "Feature": "Category Name_BOOKS",
+    "Base": 0.000347074063659,
+    "Tuned": 0.000319083106275
+   },
+   {
+    "Feature": "Category Name_VIDEO GAMES",
+    "Base": 0.0003889104864661,
+    "Tuned": 0.0002479698920035
+   },
+   {
+    "Feature": "Customer State_SC",
+    "Base": 0.0002219056836193,
+    "Tuned": 0.0002210616626643
+   },
+   {
+    "Feature": "Customer State_CT",
+    "Base": 0.0002320644583516,
+    "Tuned": 0.0002126205591498
+   },
+   {
+    "Feature": "Customer State_UT",
+    "Base": 0.0003305828348063,
+    "Tuned": 0.0001775990895105
+   },
+   {
+    "Feature": "Category Name_GOLF GLOVES",
+    "Base": 0.0003127094775348,
+    "Tuned": 0.0001355438293937
+   },
+   {
+    "Feature": "Shipping Mode_SAME DAY",
+    "Base": 0.0,
+    "Tuned": 0.0
+   }
+  ]
+ },
+ "daysShipping": {
+  "comparison": [
+   {
+    "Model": "Linear Regression",
+    "R2": 0.392,
+    "MSE": 1.602,
+    "MAE": 0.983
+   },
+   {
+    "Model": "Decision Tree (Base)",
+    "R2": 0.392,
+    "MSE": 1.602,
+    "MAE": 0.981
+   },
+   {
+    "Model": "Decision Tree (Tuned)",
+    "R2": 0.392,
+    "MSE": 1.602,
+    "MAE": 0.981
+   }
+  ],
+  "importance": [
+   {
+    "Feature": "Days for shipment (scheduled)",
+    "Base": 0.998384299035592,
+    "Tuned": 0.9984110292944964
+   },
+   {
+    "Feature": "Customer State_NY",
+    "Base": 0.0002518542867425,
+    "Tuned": 0.0002501988943046
+   },
+   {
+    "Feature": "Order Region_CENTRAL AFRICA",
+    "Base": 0.0002243164020064,
+    "Tuned": 0.0002239770054095
+   },
+   {
+    "Feature": "Customer State_AZ",
+    "Base": 0.0002828864924301,
+    "Tuned": 0.0002208164986646
+   },
+   {
+    "Feature": "Shipping Mode_STANDARD CLASS",
+    "Base": 0.0001988097440028,
+    "Tuned": 0.0001763180907879
+   },
+   {
+    "Feature": "Customer State_TN",
+    "Base": 0.0001733097281843,
+    "Tuned": 0.0001673410459568
+   },
+   {
+    "Feature": "Customer State_MT",
+    "Base": 0.000165526717444,
+    "Tuned": 0.0001655399854425
+   },
+   {
+    "Feature": "Order Region_CANADA",
+    "Base": 0.0001660435482125,
+    "Tuned": 0.0001608230859115
+   },
+   {
+    "Feature": "Customer State_NV",
+    "Base": 0.0001407674994626,
+    "Tuned": 0.0001367857348143
+   },
+   {
+    "Feature": "Shipping Mode_SECOND CLASS",
+    "Base": 1.218654592247871e-05,
+    "Tuned": 8.717036421174129e-05
+   }
+  ]
+ },
+ "benefit": {
+  "comparison": [
+   {
+    "Model": "Linear Regression",
+    "R2": 0.024,
+    "MSE": 10037.371,
+    "MAE": 54.068
+   },
+   {
+    "Model": "Decision Tree (Base)",
+    "R2": -0.011,
+    "MSE": 10391.404,
+    "MAE": 55.094
+   },
+   {
+    "Model": "Decision Tree (Tuned)",
+    "R2": 0.023,
+    "MSE": 10046.056,
+    "MAE": 54.058
+   }
+  ],
+  "importance": [
+   {
+    "Feature": "Sales",
+    "Base": 0.3964730561925177,
+    "Tuned": 0.796544131032017
+   },
+   {
+    "Feature": "Category Name_COMPUTERS",
+    "Base": 0.0333063422171118,
+    "Tuned": 0.1066887577433814
+   },
+   {
+    "Feature": "Order Item Discount Rate",
+    "Base": 0.3235378936372989,
+    "Tuned": 0.0705546626348593
+   },
+   {
+    "Feature": "Customer State_KY",
+    "Base": 0.2035895567078208,
+    "Tuned": 0.025483452871253
+   },
+   {
+    "Feature": "Order Region_SOUTHERN AFRICA",
+    "Base": 0.0084454229342578,
+    "Tuned": 0.0007289957184892
+   },
+   {
+    "Feature": "Category Name_CLEATS",
+    "Base": 0.0071064171295211,
+    "Tuned": 0.0
+   },
+   {
+    "Feature": "Customer State_SC",
+    "Base": 0.0073541273176761,
+    "Tuned": 0.0
+   },
+   {
+    "Feature": "Department Name_TECHNOLOGY",
+    "Base": 0.001780987156704,
+    "Tuned": 0.0
+   },
+   {
+    "Feature": "Customer State_MA",
+    "Base": 0.0162727993812562,
+    "Tuned": 0.0
+   },
+   {
+    "Feature": "Customer State_AL",
+    "Base": 0.002133397325835,
+    "Tuned": 0.0
+   }
+  ]
+ }
+}

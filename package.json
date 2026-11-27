@@ -1,0 +1,15 @@
+{
+  "name": "supply-chain-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Supply Chain Analytics platform - React + Node (DataCo dataset) with role-based access and row-level security",
+  "workspaces": ["server", "client"],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,yellow \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm run start -w server",
+    "seed:reset": "npm run reset -w server"
+  },
+  "devDependencies": { "concurrently": "^9.0.1" },
+  "engines": { "node": ">=18.18" }
+}
