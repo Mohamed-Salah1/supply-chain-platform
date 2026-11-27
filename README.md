@@ -4,7 +4,7 @@
 
 <br>
 
-<img alt="React" src="https://img.shields.io/badge/React_18-0b3a42?logo=react&logoColor=61dafb">
+<img alt="React 18" src="https://img.shields.io/badge/React-18-087EA4?style=flat&logo=react&logoColor=white">
 <img alt="Vite" src="https://img.shields.io/badge/Vite-0b3a42?logo=vite&logoColor=ffd62e">
 <img alt="Node" src="https://img.shields.io/badge/Node.js-0b3a42?logo=nodedotjs&logoColor=6cc24a">
 <img alt="Express" src="https://img.shields.io/badge/Express-0b3a42?logo=express&logoColor=white">
