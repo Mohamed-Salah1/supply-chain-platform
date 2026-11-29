@@ -2,7 +2,7 @@
  * Database access. Works with:
  *   - a real PostgreSQL / Supabase connection string  (DATABASE_URL=postgresql://...)
  *   - an embedded Postgres for local dev and tests      (DATABASE_URL=pglite://./server/data/pgdata  or pglite://memory)
- *   - nothing (DATABASE_URL empty): the server falls back to JSON files + the bundled dataset
+ *   - nothing (DATABASE_URL empty, local dev only): config.js points it at an embedded Postgres in server/data/pgdata
  */
 import fs from 'node:fs';
 import pg from 'pg';
@@ -27,15 +27,17 @@ function sslFor(url) {
 export async function connect() {
   const url = config.databaseUrl;
   if (!url) return false;
+  if (kind) return true; // warm serverless instance: reuse the pool
   if (url.startsWith('pglite:')) {
-    const { PGlite } = await import('@electric-sql/pglite');
+    const mod = '@electric-sql/pglite'; // kept out of static analysis so serverless bundles do not ship the WASM engine
+    const { PGlite } = await import(mod);
     const target = url.slice('pglite://'.length);
     if (target && target !== 'memory') fs.mkdirSync(target, { recursive: true });
     lite = new PGlite(target && target !== 'memory' ? target : undefined);
     await lite.waitReady; kind = 'pglite';
   } else {
     const clean = url.replace(/([?&])sslmode=[^&]*&?/, '$1').replace(/[?&]$/, '');
-    pool = new pg.Pool({ connectionString: clean, ssl: sslFor(url), max: Number(process.env.DB_POOL_MAX || 5), idleTimeoutMillis: 30000, connectionTimeoutMillis: 15000 });
+    pool = new pg.Pool({ connectionString: clean, ssl: sslFor(url), max: Number(process.env.DB_POOL_MAX || (config.serverless ? 4 : 8)), idleTimeoutMillis: config.serverless ? 10000 : 30000, connectionTimeoutMillis: 15000 });
     pool.on('error', (e) => console.error('[db] idle client error:', e.message));
     await pool.query('select 1'); kind = 'pg';
   }

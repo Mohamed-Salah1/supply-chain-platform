@@ -2,4 +2,6 @@ node_modules
 client/dist
 server/data/store.json
 server/.env
-.env.example
+.env
+server/data/pgdata
+.vercel

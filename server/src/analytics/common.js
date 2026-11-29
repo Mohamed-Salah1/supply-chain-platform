@@ -1,77 +1,72 @@
-import { D, CODE } from '../dataset.js';
+import * as db from '../db.js';
+import { TABLE, COL, where } from '../query.js';
 
 export const round = (x, d = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : 0);
 const div = (a, b) => (b ? a / b : 0);
+const num = (x) => Number(x) || 0;
+
+// Every measure the dashboards need, computed in one pass per GROUP BY.
+const MEASURES = `count(*)::int items, sum(sales)::float8 sales, sum(order_item_total)::float8 net, sum(benefit_per_order)::float8 profit, sum(quantity)::float8 qty,
+  (count(*) filter (where delivery_status <> 'SHIPPING CANCELED'))::int late_base,
+  (sum(late_delivery_risk) filter (where delivery_status <> 'SHIPPING CANCELED'))::float8 late,
+  (count(*) filter (where order_status = 'CANCELED'))::int cancel, (count(*) filter (where order_status = 'SUSPECTED_FRAUD'))::int fraud,
+  sum(days_shipping_real)::float8 real, sum(days_shipping_scheduled)::float8 sched, sum(discount_rate)::float8 disc,
+  (count(*) filter (where benefit_per_order < 0))::int loss, (sum(benefit_per_order) filter (where benefit_per_order < 0))::float8 loss_amt`;
 
 /**
- * Group the selected rows by a key (typed-array column or function) and accumulate every measure we need.
+ * GROUP BY `keys` (SQL expressions) over the selection. Returns raw rows: k0, k1, ... plus the measures.
  * opts.orders / opts.customers => also count DISTINCT order ids / customer ids per group.
+ * opts.extra => extra select expressions (e.g. "min(category_name) as category").
  */
-export function groupAgg(idx, key, size, opts = {}) {
-  const c = D.c;
-  const z = () => new Float64Array(size);
-  const A = { items: z(), sales: z(), net: z(), profit: z(), qty: z(), late: z(), lateBase: z(), cancel: z(), fraud: z(), real: z(), sched: z(), disc: z(), loss: z(), lossAmt: z() };
-  const O = opts.orders ? Array.from({ length: size }, () => new Set()) : null;
-  const C = opts.customers ? Array.from({ length: size }, () => new Set()) : null;
-  const isFn = typeof key === 'function';
-  for (let j = 0; j < idx.length; j++) {
-    const i = idx[j];
-    const k = isFn ? key(i) : key[i];
-    if (k < 0 || k >= size) continue;
-    A.items[k]++; A.sales[k] += c.sales[i]; A.net[k] += c.net[i]; A.qty[k] += c.qty[i];
-    const p = c.profit[i]; A.profit[k] += p; if (p < 0) { A.loss[k]++; A.lossAmt[k] += p; }
-    if (c.delStatus[i] !== CODE.delCanceled) { A.lateBase[k]++; A.late[k] += c.late[i]; }
-    if (c.ordStatus[i] === CODE.ordCanceled) A.cancel[k]++;
-    if (c.ordStatus[i] === CODE.ordFraud) A.fraud[k]++;
-    A.real[k] += c.daysReal[i]; A.sched[k] += c.daysSched[i]; A.disc[k] += c.discount[i];
-    if (O) O[k].add(c.orderId[i]);
-    if (C) C[k].add(c.customerId[i]);
-  }
-  return { A, O, C, size };
+export async function groupAgg(sel, keys, opts = {}) {
+  const params = [];
+  const w = where(sel, params);
+  const cols = [
+    ...keys.map((k, i) => `${k} as k${i}`), MEASURES,
+    ...(opts.orders ? ['count(distinct order_id)::int orders'] : []),
+    ...(opts.customers ? ['count(distinct customer_id)::int customers'] : []),
+    ...(opts.extra || []),
+  ];
+  const sql = `select ${cols.join(', ')} from ${TABLE} where ${w}${keys.length ? ` group by ${keys.map((_, i) => i + 1).join(', ')}` : ''}`;
+  return (await db.query(sql, params)).rows;
 }
 
-/** Turn accumulator slot k into a metric object. */
-export function metrics(g, k) {
-  const { A, O, C } = g;
-  const items = A.items[k];
-  const orders = O ? O[k].size : undefined;
-  const customers = C ? C[k].size : undefined;
+/** Turn one aggregated row into a metric object (same shape the client already consumes). */
+export function metrics(r) {
+  const items = num(r.items), net = num(r.net), profit = num(r.profit);
   const m = {
     items,
-    sales: round(A.sales[k]), net: round(A.net[k]), profit: round(A.profit[k]), cost: round(A.net[k] - A.profit[k]),
-    margin: round(div(A.profit[k], A.net[k]), 4), qty: A.qty[k],
-    lateRate: round(div(A.late[k], A.lateBase[k]), 4), cancelRate: round(div(A.cancel[k], items), 4), fraudRate: round(div(A.fraud[k], items), 4),
-    avgReal: round(div(A.real[k], items)), avgSched: round(div(A.sched[k], items)), avgDelay: round(div(A.real[k] - A.sched[k], items)),
-    avgDiscount: round(div(A.disc[k], items), 4), lossItems: A.loss[k], lossAmt: round(A.lossAmt[k]), lossShare: round(div(A.loss[k], items), 4),
+    sales: round(num(r.sales)), net: round(net), profit: round(profit), cost: round(net - profit),
+    margin: round(div(profit, net), 4), qty: num(r.qty),
+    lateRate: round(div(num(r.late), num(r.late_base)), 4), cancelRate: round(div(num(r.cancel), items), 4), fraudRate: round(div(num(r.fraud), items), 4),
+    avgReal: round(div(num(r.real), items)), avgSched: round(div(num(r.sched), items)), avgDelay: round(div(num(r.real) - num(r.sched), items)),
+    avgDiscount: round(div(num(r.disc), items), 4), lossItems: num(r.loss), lossAmt: round(num(r.loss_amt)), lossShare: round(div(num(r.loss), items), 4),
   };
-  if (orders !== undefined) { m.orders = orders; m.aov = round(div(A.net[k], orders)); }
-  if (customers !== undefined) { m.customers = customers; m.salesPerCustomer = round(div(A.net[k], customers)); }
+  if (r.orders !== undefined) { m.orders = r.orders; m.aov = round(div(net, r.orders)); }
+  if (r.customers !== undefined) { m.customers = r.customers; m.salesPerCustomer = round(div(net, r.customers)); }
   return m;
 }
 
-/** All groups of a dictionary dimension that have rows, as labelled metric objects. */
-export function byDict(idx, dim, opts = {}) {
-  const size = D.dicts[dim].length;
-  const g = groupAgg(idx, D.c[dim], size, opts);
-  const out = [];
-  for (let k = 0; k < size; k++) if (g.A.items[k]) out.push({ name: String(D.dicts[dim][k]), ...metrics(g, k) });
-  return out;
+const byLabel = (a, b) => String(a.k0).localeCompare(String(b.k0));
+/** All groups of a dimension that have rows, as labelled metric objects (alphabetical, like the old dictionary order). */
+export async function byDict(sel, dim, opts = {}) {
+  const rows = await groupAgg(sel, [COL[dim]], opts);
+  rows.sort(dim === 'year' ? (a, b) => a.k0 - b.k0 : byLabel);
+  return rows.map((r) => ({ name: String(r.k0), ...metrics(r), ...(opts.extra ? Object.fromEntries(opts.extra.map((e) => [e.split(' as ')[1], r[e.split(' as ')[1]]])) : {}) }));
 }
-export const total = (idx, opts = { orders: true, customers: true }) => {
-  const g = groupAgg(idx, D.c.zero, 1, opts);
-  return metrics(g, 0);
-};
+export const total = async (sel, opts = { orders: true, customers: true }) => metrics((await groupAgg(sel, [], opts))[0]);
 export const sortBy = (arr, key, dir = -1) => arr.sort((a, b) => dir * (a[key] - b[key]));
-export const monthLabel = (ym) => `${D.baseYear + Math.floor(ym / 12)}-${String((ym % 12) + 1).padStart(2, '0')}`;
-export const timeline = (idx, opts = {}) => {
-  const SZ = D.years * 12;
-  const g = groupAgg(idx, D.c.ym, SZ, opts);
-  let first = -1, last = -1;
-  for (let k = 0; k < SZ; k++) if (g.A.items[k]) { if (first < 0) first = k; last = k; }
+export const monthLabel = (ym) => `${Math.floor(ym / 12)}-${String((ym % 12) + 1).padStart(2, '0')}`;
+export const timeline = async (sel, opts = {}) => {
+  const rows = await groupAgg(sel, ['ym'], opts);
+  const by = new Map(rows.map((r) => [Number(r.k0), r]));
+  if (!rows.length) return [];
+  const keys = [...by.keys()];
+  const first = Math.min(...keys), last = Math.max(...keys);
   const out = [];
   // continuous axis: months without orders are kept (zero volume, null rates) so charts show real gaps instead of joining across them
-  for (let k = first; k >= 0 && k <= last; k++) {
-    if (g.A.items[k]) out.push({ ym: monthLabel(k), ...metrics(g, k) });
+  for (let k = first; k <= last; k++) {
+    if (by.has(k)) out.push({ ym: monthLabel(k), ...metrics(by.get(k)) });
     else out.push({ ym: monthLabel(k), items: 0, sales: 0, net: 0, profit: 0, cost: 0, orders: 0, qty: 0, margin: null, lateRate: null, cancelRate: null, fraudRate: null, avgReal: null, avgSched: null, avgDelay: null });
   }
   return out;

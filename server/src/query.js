@@ -1,14 +1,17 @@
 /**
- * Query engine + Row-Level Security.
+ * Query layer + Row-Level Security (SQL version).
  *
- * Every analytic request goes through select(scope, filters):
+ * Every analytic request builds a selection from (scope, filters):
  *   - `scope`   = the RLS rules stored on the user (ALWAYS read server-side from the store, never from the client)
  *   - `filters` = the slicers the user picked in the UI
- * A row is visible only if it satisfies the scope AND the filters. Within one dimension values are OR-ed,
+ * A row is visible only if it satisfies the scope AND the filters. Within one dimension values are OR-ed (= ANY),
  * across dimensions they are AND-ed. An empty scope dimension means "no restriction".
+ * The selection becomes a parameterised WHERE clause over mv_order_items - values are never concatenated into SQL.
  */
+import * as db from './db.js';
 import { D } from './dataset.js';
 
+export const TABLE = 'mv_order_items';
 // scope key -> dimension
 export const SCOPE_DIMS = {
   markets: 'market', regions: 'region', countries: 'country', departments: 'department',
@@ -17,87 +20,48 @@ export const SCOPE_DIMS = {
 // every dimension the UI can filter on (filter key == dimension name)
 export const FILTER_DIMS = ['year', 'quarter', 'month', 'market', 'region', 'country', 'department', 'category', 'product',
   'segment', 'shipMode', 'delStatus', 'ordStatus', 'payType'];
+// dimension -> column of mv_order_items
+export const COL = {
+  year: 'yr', quarter: 'qtr', month: 'mo', market: 'market', region: 'order_region', country: 'order_country', department: 'department_name',
+  category: 'category_name', product: 'product_name', segment: 'customer_segment', shipMode: 'shipping_mode', delStatus: 'delivery_status',
+  ordStatus: 'order_status', payType: 'payment_type', custState: 'customer_state',
+};
+const NUMERIC = new Set(['year', 'quarter', 'month']);
 
-const quarterOfMonth = (m) => Math.floor((m - 1) / 3) + 1;
+/** A selection is just the two rule sets; it is turned into SQL by where(). */
+export const select = (scope, filters) => ({ scope: scope || {}, filters: filters || {} });
 
-function codesFor(dim, values) {
-  const out = [];
-  for (const v of values || []) {
-    const i = D.dicts[dim].findIndex((x) => String(x) === String(v));
-    if (i >= 0) out.push(i);
-  }
-  return out;
-}
-
-/** Build allowed-lookup tables. `skip` leaves one dimension unfiltered (used for faceted counts). */
-function buildChecks(scope = {}, filters = {}, skip = null) {
+/** Append the WHERE conditions for `sel` to `params` and return the SQL text. `skip` leaves one filter dimension out (faceted counts). */
+export function where(sel, params, skip = null) {
   const scopeByDim = {};
-  for (const [k, dim] of Object.entries(SCOPE_DIMS)) if (scope[k]?.length) scopeByDim[dim] = scope[k];
-  const checks = [];
-  const dictDims = ['year', 'market', 'region', 'country', 'department', 'category', 'product', 'segment', 'shipMode', 'delStatus', 'ordStatus', 'payType'];
-  for (const dim of dictDims) {
-    const sv = scopeByDim[dim];
-    const fv = dim === skip ? null : filters[dim];
-    const hasF = Array.isArray(fv) && fv.length > 0;
-    if (!sv && !hasF) continue;
-    const size = D.dicts[dim].length;
-    const t = new Uint8Array(size);
-    if (sv) for (const i of codesFor(dim, sv)) t[i] = 1; else t.fill(1);
-    if (hasF) {
-      const f = new Uint8Array(size);
-      for (const i of codesFor(dim, fv)) f[i] = 1;
-      for (let i = 0; i < size; i++) t[i] &= f[i];
-    }
-    checks.push({ col: D.c[dim], t, dim });
+  for (const [k, dim] of Object.entries(SCOPE_DIMS)) if (sel.scope[k]?.length) scopeByDim[dim] = sel.scope[k];
+  const conds = [];
+  const push = (dim, vals) => {
+    const num = NUMERIC.has(dim);
+    params.push(num ? vals.map(Number).filter(Number.isFinite) : vals.map(String));
+    conds.push(`${COL[dim]} = any($${params.length}::${num ? 'int' : 'text'}[])`);
+  };
+  for (const dim of Object.keys(COL)) {
+    if (scopeByDim[dim]) push(dim, scopeByDim[dim]);
+    const fv = dim === skip ? null : sel.filters[dim];
+    if (Array.isArray(fv) && fv.length) push(dim, fv);
   }
-  // month / quarter (raw month column, 1..12)
-  const mf = skip === 'month' ? [] : (filters.month || []).map(Number);
-  const qf = skip === 'quarter' ? [] : (filters.quarter || []).map(Number);
-  if (mf.length || qf.length) {
-    const t = new Uint8Array(13);
-    for (let m = 1; m <= 12; m++) t[m] = (!mf.length || mf.includes(m)) && (!qf.length || qf.includes(quarterOfMonth(m))) ? 1 : 0;
-    checks.push({ col: D.c.month, t, dim: 'month' });
-  }
-  return checks;
+  return conds.length ? conds.join(' and ') : 'true';
 }
 
-export function select(scope, filters, extra) {
-  const checks = buildChecks(scope, filters);
-  const n = D.n;
-  const out = new Int32Array(n);
-  let k = 0;
-  const cl = checks.length;
-  outer: for (let i = 0; i < n; i++) {
-    for (let j = 0; j < cl; j++) if (!checks[j].t[checks[j].col[i]]) continue outer;
-    if (extra && !extra(i)) continue;
-    out[k++] = i;
-  }
-  return out.subarray(0, k);
-}
+const cmp = (dim) => (NUMERIC.has(dim) ? (a, b) => a.value - b.value : (a, b) => String(a.value).localeCompare(String(b.value)));
 
-/** Faceted option lists (value + row count) for every filter dimension, limited to the user's scope. */
-export function facets(scope, filters) {
-  const result = {};
-  const n = D.n;
-  for (const dim of FILTER_DIMS) {
-    const checks = buildChecks(scope, filters, dim);
-    const isMonthQ = dim === 'month' || dim === 'quarter';
-    // for month/quarter facets, ignore both month & quarter filters on each other lightly: skip only own filter
-    let cks = checks;
-    if (dim === 'month' || dim === 'quarter') cks = buildChecks(scope, { ...filters, month: dim === 'month' ? [] : filters.month, quarter: dim === 'quarter' ? [] : filters.quarter });
-    const counts = new Int32Array(isMonthQ ? 13 : D.dicts[dim].length);
-    const col = D.c[dim === 'quarter' ? 'month' : dim];
-    const cl = cks.length;
-    outer: for (let i = 0; i < n; i++) {
-      for (let j = 0; j < cl; j++) if (!cks[j].t[cks[j].col[i]]) continue outer;
-      if (dim === 'quarter') counts[quarterOfMonth(col[i])]++; else counts[col[i]]++;
-    }
-    const list = [];
-    if (dim === 'month') for (let m = 1; m <= 12; m++) { if (counts[m]) list.push({ value: m, count: counts[m] }); }
-    else if (dim === 'quarter') for (let q = 1; q <= 4; q++) { if (counts[q]) list.push({ value: q, count: counts[q] }); }
-    else D.dicts[dim].forEach((v, i) => { if (counts[i]) list.push({ value: v, count: counts[i] }); });
-    result[dim] = list;
-  }
+/** Faceted option lists (value + row count) for every filter dimension, limited to the user's scope. One round trip. */
+export async function facets(scope, filters) {
+  const sel = select(scope, filters), params = [];
+  const parts = FILTER_DIMS.map((dim) => {
+    const w = where(sel, params, dim);
+    return `select '${dim}' d, ${COL[dim]}::text v, count(*)::int c from ${TABLE} where ${w} group by ${COL[dim]}`;
+  });
+  const rows = (await db.query(parts.join(' union all '), params)).rows;
+  const result = Object.fromEntries(FILTER_DIMS.map((d) => [d, []]));
+  for (const r of rows) result[r.d].push({ value: NUMERIC.has(r.d) ? Number(r.v) : r.v, count: r.c });
+  for (const d of FILTER_DIMS) result[d].sort(cmp(d));
   return result;
 }
 
@@ -115,10 +79,15 @@ export function sanitizeScope(s) {
   const out = {};
   for (const [k, dim] of Object.entries(SCOPE_DIMS)) {
     const arr = Array.isArray(s?.[k]) ? s[k] : [];
-    const clean = arr.filter((v) => D.dicts[dim].some((x) => String(x) === String(v)));
+    const clean = arr.filter((v) => (D.dicts[dim] || []).some((x) => String(x) === String(v)));
     out[k] = dim === 'year' ? clean.map(Number) : clean.map(String);
   }
   return out;
 }
 
 export function scopeIsEmpty(scope) { return !Object.values(scope || {}).some((a) => a?.length); }
+
+export async function countRows(sel) {
+  const params = [];
+  return (await db.query(`select count(*)::int c from ${TABLE} where ${where(sel, params)}`, params)).rows[0].c;
+}

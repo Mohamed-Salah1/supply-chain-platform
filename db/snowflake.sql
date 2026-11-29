@@ -136,6 +136,7 @@ begin
   join dim_order_status os on os.order_status = s.order_status
   join dim_payment_type pt on pt.payment_type = s.payment_type;
   get diagnostics n = row_count;
+  refresh materialized view mv_order_items;   -- keep the analytics table in sync
   return n;
 end $fn$;
 
@@ -170,6 +171,26 @@ join dim_delivery_status ds on ds.delivery_status_key = f.delivery_status_key
 join dim_order_status os on os.order_status_key = f.order_status_key
 join dim_payment_type pt on pt.payment_type_key = f.payment_type_key;
 
+-- Analytics table: the flat view materialised once, plus precomputed time keys. The API aggregates over this
+-- (one table scan, no 17-way join per request). rebuild_snowflake() refreshes it after every import.
+create materialized view if not exists mv_order_items as
+select v.*,
+       extract(year from v.order_date)::int as yr,
+       extract(month from v.order_date)::int as mo,
+       extract(quarter from v.order_date)::int as qtr,
+       (extract(year from v.order_date)::int * 12 + extract(month from v.order_date)::int - 1) as ym,   -- absolute month index
+       (extract(isodow from v.order_date)::int - 1) as wd                                                 -- Monday = 0
+from vw_order_items_flat v;
+create unique index if not exists ux_mv_item     on mv_order_items (order_item_id);
+create index if not exists ix_mv_yr       on mv_order_items (yr);
+create index if not exists ix_mv_market   on mv_order_items (market);
+create index if not exists ix_mv_country  on mv_order_items (order_country);
+create index if not exists ix_mv_dept     on mv_order_items (department_name);
+create index if not exists ix_mv_cat      on mv_order_items (category_name);
+create index if not exists ix_mv_segment  on mv_order_items (customer_segment);
+create index if not exists ix_mv_mode     on mv_order_items (shipping_mode);
+create index if not exists ix_mv_customer on mv_order_items (customer_id);
+
 -- Security: same as the other tables (RLS on, no policies, no access for Supabase's public roles).
 do $$
 declare t text;
@@ -182,9 +203,9 @@ begin
     if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('revoke all on %I from authenticated', t); end if;
   end loop;
   if exists (select 1 from pg_roles where rolname = 'anon') then
-    revoke all on vw_order_items_flat from anon; revoke execute on function rebuild_snowflake() from anon, public;
+    revoke all on vw_order_items_flat from anon; revoke all on mv_order_items from anon; revoke execute on function rebuild_snowflake() from anon, public;
   end if;
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
-    revoke all on vw_order_items_flat from authenticated; revoke execute on function rebuild_snowflake() from authenticated;
+    revoke all on vw_order_items_flat from authenticated; revoke all on mv_order_items from authenticated; revoke execute on function rebuild_snowflake() from authenticated;
   end if;
 end $$;

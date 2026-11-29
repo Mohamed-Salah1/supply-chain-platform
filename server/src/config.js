@@ -24,7 +24,9 @@ export const config = {
   adminEmail: (process.env.ADMIN_EMAIL || 'admin@supplychain.com').toLowerCase(),
   adminPassword: process.env.ADMIN_PASSWORD || 'Admin@123',
   demoMode: (process.env.DEMO_MODE ?? 'true') !== 'false',
-  databaseUrl: (process.env.DATABASE_URL || '').trim(),
+  serverless: !!(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME),
+  // no DATABASE_URL on a normal machine => embedded Postgres (server/data/pgdata), seeded from the bundled snapshot
+  databaseUrl: (process.env.DATABASE_URL || '').trim() || ((process.env.VERCEL || process.env.NETLIFY) ? '' : 'pglite://' + path.join(ROOT, 'data', 'pgdata')),
   databaseSsl: (process.env.DATABASE_SSL || 'auto').toLowerCase(),
   auditRetentionDays: Number(process.env.AUDIT_RETENTION_DAYS || 180),
   isProd: process.env.NODE_ENV === 'production',

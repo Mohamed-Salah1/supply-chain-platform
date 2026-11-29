@@ -4,7 +4,7 @@
 
 <br>
 
-<img alt="React 18" src="https://img.shields.io/badge/React-18-087EA4?style=flat&logo=react&logoColor=white">
+<img alt="React" src="https://img.shields.io/badge/React_18-0b3a42?logo=react&logoColor=61dafb">
 <img alt="Vite" src="https://img.shields.io/badge/Vite-0b3a42?logo=vite&logoColor=ffd62e">
 <img alt="Node" src="https://img.shields.io/badge/Node.js-0b3a42?logo=nodedotjs&logoColor=6cc24a">
 <img alt="Express" src="https://img.shields.io/badge/Express-0b3a42?logo=express&logoColor=white">
@@ -106,10 +106,12 @@ The Power BI report the platform is based on:
 ## Architecture
 
 <div align="center">
-<img src="docs/assets/architecture.svg" alt="Data flow: CSV to staging table, snowflake schema, flat view, in-memory engine, Express API, React app" width="100%">
+<img src="docs/assets/architecture.svg" alt="Data flow: CSV to staging table, snowflake schema, flat view, analytics table, SQL queries, Express API, React app" width="100%">
 </div>
 
-The database holds the source of truth. At start-up (and after every import) the server reads the flat view into a **columnar in-memory engine**: dictionary-encoded dimensions and typed arrays. Every filter, chart and RLS check runs from memory, so the dashboards stay fast and do not depend on the distance to Supabase.
+The database holds the source of truth and does the maths. Every chart is a SQL `GROUP BY` over `mv_order_items`, a materialised copy of the flat snowflake view with precomputed month and weekday keys. The user's RLS scope and the filters become one parameterised `WHERE` clause, so a value typed in the UI can never reach the SQL text. After every import the snowflake is rebuilt and the analytics table is refreshed.
+
+The API keeps **no data in memory** (only a one-minute result cache per warm instance), which is why it also runs on serverless hosts such as Vercel. Keep the Supabase region and the function region close to each other: every page is a handful of queries.
 
 <details>
 <summary><b>Snowflake schema in PostgreSQL</b></summary>
@@ -287,7 +289,25 @@ Turn demo mode off and change the admin password before any real deployment. `np
 
 ## Deploy
 
-The server is a long-running Node process that keeps the dataset in memory, so it needs a host that runs Node (Render, Railway, Fly.io or a VPS). Serverless and static hosts such as Cloudflare Pages do not fit. Supabase is the database only.
+The API is stateless, so it runs either as a normal Node server or as a Vercel serverless function. Supabase is the database in both cases. Run `npm run db:migrate` once from your machine (with `DATABASE_URL` in `server/.env`) before the first deployment: it creates the tables, the analytics table and the first admin.
+
+### Vercel (free)
+
+1. Import the GitHub repository in Vercel. `vercel.json` already sets the build, output folder, the `/api` function and the region (`dub1`, Dublin, next to Supabase `eu-west-1`; change it if your Supabase project is elsewhere).
+2. Add the environment variables below. For `DATABASE_URL` use the Supabase **Transaction pooler** string (port 6543) with the password percent-encoded.
+3. Deploy. Open `/api/health` to check the connection.
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | Supabase pooler connection string |
+| `JWT_SECRET` | 24+ random characters |
+| `COOKIE_SECURE` | `true` |
+| `DEMO_MODE` | `false` for a public site (or keep `true` for a demo) |
+| `ADMIN_PASSWORD` | the password you used when you ran `db:migrate` |
+
+Limits on a serverless host: uploads larger than a few MB cannot go through Admin > Data (import big files with `npm run data:import -- file.csv` from your machine), and the login rate limiter is per instance. The first request after a quiet period is slower (cold start).
+
+### Render, Railway, Fly.io or a VPS
 
 | Setting | Value |
 |---|---|
@@ -302,7 +322,7 @@ The server is a long-running Node process that keeps the dataset in memory, so i
 npm run test -w server
 ```
 
-Checks the Power BI figures (sales, profit, orders, customers, confusion matrix) and the RLS isolation. The numeric assertions run when the bundled 180,519-row dataset is loaded.
+Seeds the bundled 180,519-row sample into an in-memory Postgres, then checks the Power BI figures (sales, profit, orders, customers, confusion matrix) and the RLS isolation.
 
 ## Project structure
 
@@ -318,8 +338,9 @@ client/                      React 18 + Vite + Recharts (EN/AR with RTL, light/d
 server/
   src/index.js               Express app, security headers, error handling
   src/routes/api.js          All API routes (auth, analytics, records, admin, data)
-  src/query.js               RLS + filter engine over the columnar data
-  src/dataset.js             Loads the data from Supabase (or a local snapshot)
+  src/app.js                 Express app + start-up (shared by the server and Vercel)
+  src/query.js               RLS + filters turned into a parameterised WHERE
+  src/dataset.js             Dictionaries / row count read from Postgres; bundled snapshot reader
   src/importer.js            CSV validation and upsert, snowflake rebuild
   src/analytics/             One module per page
   src/store/                 Users and audit: PostgreSQL or JSON file
@@ -353,8 +374,8 @@ Everything except login, health and the demo list requires a valid session; admi
 
 ## Good to know
 
-- The in-memory engine is built for datasets in the low millions of rows. Beyond that, the analytics should move into SQL.
-- If `DATABASE_URL` is empty the server uses `server/data/dataset.json.gz` when it exists (built by `scripts/build_dataset.py`) and stores users in `server/data/store.json`. With neither, it starts empty and asks for an import.
+- Analytics run in Postgres, so the dataset can grow well past what fits in memory. For very large tables add indexes on the columns you filter by.
+- If `DATABASE_URL` is empty (local development) the server starts an embedded Postgres in `server/data/pgdata` and fills it from `server/data/dataset.json.gz` the first time (about a minute). No Supabase account is needed to try the project.
 - To extend the platform, see [`docs/EXTENDING.md`](docs/EXTENDING.md).
 
 ## Team

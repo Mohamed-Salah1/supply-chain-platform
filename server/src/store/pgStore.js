@@ -12,7 +12,8 @@ const JSONB = new Set(['pages', 'scope']);
 
 export default {
   kind: 'postgres',
-  async init() {
+  async init({ light } = {}) {
+    if (light) return; // serverless cold start: skip housekeeping that belongs to a single long-running process
     await this.purgeAudit();
     // an import cannot survive a server restart: mark leftovers as failed instead of 'running' forever
     try { await query("update data_imports set status = 'failed', errors = '[{\"error\":\"interrupted (server restarted)\"}]'::jsonb where status = 'running'"); } catch {}

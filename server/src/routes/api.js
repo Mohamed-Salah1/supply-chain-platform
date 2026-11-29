@@ -1,8 +1,9 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { config, PAGES, ROLES } from '../config.js';
-import { D, reloadDataset, bundledRaw, dayToISO } from '../dataset.js';
-import { select, facets, sanitizeFilters, sanitizeScope, scopeIsEmpty } from '../query.js';
+import { D, reloadDataset, bundledRaw, dayToISO, ensureDataset } from '../dataset.js';
+import { select, facets, countRows, sanitizeFilters, sanitizeScope, scopeIsEmpty } from '../query.js';
+import { cached } from '../cache.js';
 import { login, issueToken, requireAuth, requireAdmin, requirePage, requireExport, publicUser } from '../auth.js';
 import { store } from '../store/index.js';
 import * as importer from '../importer.js';
@@ -36,7 +37,7 @@ api.post('/auth/login', wrap(async (req, res) => {
 }));
 api.post('/auth/logout', requireAuth, wrap(async (req, res) => { await audit('logout', req.user, {}, req.ip); res.clearCookie(config.cookieName, { path: '/' }); res.json({ ok: true }); }));
 api.get('/auth/me', requireAuth, wrap(async (req, res) => {
-  const cov = coverage(scopeOf(req.user));
+  const cov = await coverage(scopeOf(req.user));
   res.json({ user: publicUser(req.user), coverage: { rows: cov.rows, totalRows: cov.totalRows, pct: cov.pct, summary: cov.summary }, dataset: { ...D.dateRange } });
 }));
 api.post('/auth/password', requireAuth, wrap(async (req, res) => {
@@ -53,34 +54,38 @@ api.post('/audit/view', requireAuth, wrap(async (req, res) => { await audit('vie
 api.get('/health', wrap(async (req, res) => res.json({ ok: true, store: store.kind, rows: D.n, source: D.source })));
 
 // ---------- meta / facets ----------
-api.post('/meta/options', requireAuth, wrap((req, res) => res.json({ options: facets(scopeOf(req.user), sanitizeFilters(req.body?.filters)) })));
+api.post('/meta/options', requireAuth, wrap(async (req, res) => res.json({ options: await facets(scopeOf(req.user), sanitizeFilters(req.body?.filters)) })));
 
 // ---------- analytics ----------
 const PAGE_FN = { overview, sales, shipping, customers, predictive };
 api.post('/analytics/:page', requireAuth, (req, res, next) => {
   if (!PAGE_FN[req.params.page]) return res.status(404).json({ error: 'Unknown page' });
   requirePage(req.params.page)(req, res, next);
-}, wrap((req, res) => {
-  const idx = select(scopeOf(req.user), sanitizeFilters(req.body?.filters));
-  res.json({ rows: idx.length, data: PAGE_FN[req.params.page](idx) });
+}, wrap(async (req, res) => {
+  const scope = scopeOf(req.user), filters = sanitizeFilters(req.body?.filters);
+  const sel = select(scope, filters);
+  // same scope + filters + page => same answer; keep it for a minute (cleared by every data import)
+  const out = await cached(`${req.params.page}|${D.loadedAt}|${JSON.stringify([scope, filters])}`, 60000, async () => {
+    const [rows, data] = await Promise.all([countRows(sel), PAGE_FN[req.params.page](sel)]);
+    return { rows, data };
+  });
+  res.json(out);
 }));
-api.post('/predictive/estimate', requireAuth, requirePage('predictive'), wrap((req, res) => {
-  const idx = select(scopeOf(req.user), {});
-  res.json(estimate(idx, req.body || {}));
+api.post('/predictive/estimate', requireAuth, requirePage('predictive'), wrap(async (req, res) => {
+  res.json(await estimate(select(scopeOf(req.user), {}), req.body || {}));
 }));
 
 // ---------- records ----------
-api.post('/records', requireAuth, requirePage('records'), wrap((req, res) => {
-  const idx = select(scopeOf(req.user), sanitizeFilters(req.body?.filters));
-  res.json(records(idx, req.body || {}));
+api.post('/records', requireAuth, requirePage('records'), wrap(async (req, res) => {
+  res.json(await records(select(scopeOf(req.user), sanitizeFilters(req.body?.filters)), req.body || {}));
 }));
 api.post('/records/export', requireAuth, requirePage('records'), requireExport, wrap(async (req, res) => {
-  const idx = select(scopeOf(req.user), sanitizeFilters(req.body?.filters));
-  await audit('export', req.user, { rows: idx.length }, req.ip);
+  const sel = select(scopeOf(req.user), sanitizeFilters(req.body?.filters));
+  await audit('export', req.user, { rows: await countRows(sel) }, req.ip);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="supply-chain-orders.csv"');
   res.write('﻿');
-  for (const line of csvLines(idx, req.body?.q)) res.write(line);
+  for await (const line of csvLines(sel, req.body?.q)) res.write(line);
   res.end();
 }));
 
@@ -145,9 +150,9 @@ admin.delete('/users/:id', wrap(async (req, res) => {
 }));
 admin.get('/users/:id/preview', wrap(async (req, res) => {
   const u = await store.getUser(req.params.id); if (!u) return res.status(404).json({ error: 'User not found' });
-  res.json(coverage(scopeOf(u)));
+  res.json(await coverage(scopeOf(u)));
 }));
-admin.post('/preview-scope', wrap((req, res) => res.json(coverage(sanitizeScope(req.body?.scope)))));
+admin.post('/preview-scope', wrap(async (req, res) => res.json(await coverage(sanitizeScope(req.body?.scope)))));
 admin.get('/overview', wrap(async (req, res) => res.json(await adminOverview())));
 admin.get('/audit', wrap(async (req, res) => {
   res.json(await store.auditQuery({ type: req.query.type, q: String(req.query.q || ''), limit: Math.min(500, Number(req.query.limit) || 100) }));

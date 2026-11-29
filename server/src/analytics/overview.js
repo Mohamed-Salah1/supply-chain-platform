@@ -1,20 +1,19 @@
-import { D } from '../dataset.js';
 import { total, byDict, timeline, groupAgg, metrics, sortBy } from './common.js';
 
-export function overview(idx) {
-  const wd = groupAgg(idx, (i) => (D.c.day[i] + 5) % 7, 7, { orders: true });
-  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((name, k) => ({ name, ...metrics(wd, k) }));
-  const prod = byDict(idx, 'product');
-  prod.forEach((p) => { p.category = String(D.dicts.category[D.productCategory[D.dicts.product.indexOf(p.name)]]); });
+export async function overview(sel) {
+  const [kpis, tl, prod, byMarket, byCategory, byDepartment, bySegment, byPayType, wd] = await Promise.all([
+    total(sel), timeline(sel, { orders: true }),
+    byDict(sel, 'product', { extra: ['min(category_name) as category'] }),
+    byDict(sel, 'market', { orders: true }), byDict(sel, 'category'), byDict(sel, 'department'), byDict(sel, 'segment', { orders: true }), byDict(sel, 'payType'),
+    groupAgg(sel, ['wd'], { orders: true }),
+  ]);
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((name, k) => {
+    const r = wd.find((x) => Number(x.k0) === k);
+    return { name, ...metrics(r || { orders: 0 }) };
+  });
   return {
-    kpis: total(idx),
-    timeline: timeline(idx, { orders: true }),
-    topProducts: sortBy(prod, 'sales').slice(0, 10),
-    byMarket: sortBy(byDict(idx, 'market', { orders: true }), 'sales'),
-    byCategory: sortBy(byDict(idx, 'category'), 'sales'),
-    byDepartment: sortBy(byDict(idx, 'department'), 'sales'),
-    bySegment: sortBy(byDict(idx, 'segment', { orders: true }), 'sales'),
-    byPayType: sortBy(byDict(idx, 'payType'), 'sales'),
-    weekdays,
+    kpis, timeline: tl, topProducts: sortBy(prod, 'sales').slice(0, 10),
+    byMarket: sortBy(byMarket, 'sales'), byCategory: sortBy(byCategory, 'sales'), byDepartment: sortBy(byDepartment, 'sales'),
+    bySegment: sortBy(bySegment, 'sales'), byPayType: sortBy(byPayType, 'sales'), weekdays,
   };
 }

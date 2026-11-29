@@ -9,11 +9,11 @@ export function scopeSummary(scope) {
   return Object.entries(scope).filter(([, v]) => v?.length).map(([k, v]) => `${L[k]}: ${v.join(', ')}`).join(' · ');
 }
 
-export function coverage(scope) {
-  const idx = select(scope, {});
-  const t = total(idx);
-  return { rows: idx.length, totalRows: D.n, pct: idx.length / D.n, orders: t.orders, customers: t.customers, sales: t.sales, profit: t.profit,
-    byMarket: sortBy(byDict(idx, 'market'), 'sales'), byYear: byDict(idx, 'year'), summary: scopeSummary(scope) };
+export async function coverage(scope) {
+  const sel = select(scope, {});
+  const [t, byMarket, byYear] = await Promise.all([total(sel), byDict(sel, 'market'), byDict(sel, 'year')]);
+  return { rows: t.items, totalRows: D.n, pct: t.items / (D.n || 1), orders: t.orders, customers: t.customers, sales: t.sales, profit: t.profit,
+    byMarket: sortBy(byMarket, 'sales'), byYear, summary: scopeSummary(scope) };
 }
 
 export async function adminOverview() {
@@ -32,12 +32,12 @@ export async function adminOverview() {
   const perUser = {};
   log.forEach((e) => { if (e.userId) perUser[e.userId] = (perUser[e.userId] || 0) + 1; });
   const markets = D.dicts.market;
-  const matrix = all.map((u) => {
-    const idx = select(u.role === 'admin' ? {} : u.scope, {});
-    const g = byDict(idx, 'market');
+  const matrix = await Promise.all(all.map(async (u) => {
+    const g = await byDict(select(u.role === 'admin' ? {} : u.scope, {}), 'market');
     const m = Object.fromEntries(g.map((x) => [x.name, x.sales]));
-    return { id: u.id, name: u.name, role: u.role, active: u.active, rows: idx.length, pct: idx.length / D.n, markets: markets.map((mk) => m[mk] || 0), summary: u.role === 'admin' ? 'All data' : scopeSummary(u.scope) };
-  });
+    const rows = g.reduce((s, x) => s + x.items, 0);
+    return { id: u.id, name: u.name, role: u.role, active: u.active, rows, pct: rows / (D.n || 1), markets: markets.map((mk) => m[mk] || 0), summary: u.role === 'admin' ? 'All data' : scopeSummary(u.scope) };
+  }));
   return {
     totals: { users: all.length, active: all.filter((u) => u.active).length, admins: all.filter((u) => u.role === 'admin').length, restricted: all.filter((u) => u.role !== 'admin' && !scopeIsEmpty(u.scope)).length,
       failed24h: log.filter((e) => e.type === 'login_failed' && e.t > Date.now() - day).length, denied24h: log.filter((e) => e.type === 'access_denied' && e.t > Date.now() - day).length },

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useT } from '../i18n/index.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import Icon from '../components/Icon.jsx';
+import { useTheme } from '../lib/theme.js';
 import '../styles/landing.css';
 
 const REPO = 'https://github.com/Team5-Depi/Supply-Chain-Dataset-Analysis-Final_Project';
@@ -53,6 +54,7 @@ function Reveal({ as: Tag = 'div', delay = 0, className = '', children, ...rest 
 }
 
 function Nav({ t, toggle, lang, user, cta, scrollTo }) {
+  const { theme, cycle } = useTheme();
   const nav = useRef(null); const [open, setOpen] = useState(false); const [active, setActive] = useState('');
   const ids = ['findings', 'pipeline', 'dashboards', 'models', 'team'];
   useEffect(() => {
@@ -82,7 +84,8 @@ function Nav({ t, toggle, lang, user, cta, scrollTo }) {
       <div className="lp-wrap lp-navin">
         <Link to="/" className="lp-logo" onClick={() => setOpen(false)}><span className="brand-mark"><Icon name="truck" size={18} /></span><b>Supply Chain Analytics</b></Link>
         <nav aria-label="Sections" id="lp-menu">{ids.map((s) => <a key={s} href={`#${s}`} className={active === s ? 'on' : ''} aria-current={active === s ? 'true' : undefined} onClick={go(s)}>{t('lp.nav.' + s)}</a>)}</nav>
-        <div className="lp-navr"><button className="lp-lang" onClick={toggle} title={t('common.lang')} aria-label={t('common.lang')}><Icon name="globe" size={16} /><span aria-hidden="true">{lang === 'ar' ? 'EN' : 'ع'}</span></button><Link className="btn gold sm" to={cta}>{user ? t('lp.open') : t('lp.signin')}</Link>
+        <div className="lp-navr"><button className="lp-lang lp-theme" onClick={cycle} title={`${t('common.theme')}: ${theme}`} aria-label={`${t('common.theme')}: ${theme}`}><Icon name={theme === 'dark' ? 'moon' : theme === 'light' ? 'sun' : 'contrast'} size={16} /></button>
+          <button className="lp-lang" onClick={toggle} title={t('common.lang')} aria-label={t('common.lang')}><Icon name="globe" size={16} /><span aria-hidden="true">{lang === 'ar' ? 'EN' : 'ع'}</span></button><Link className="btn gold sm" to={cta}>{user ? t('lp.open') : t('lp.signin')}</Link>
           <button className="lp-burger" aria-label={t('lp.menu')} aria-expanded={open} aria-controls="lp-menu" onClick={() => setOpen((o) => !o)}><Icon name="menu" size={20} /></button></div>
       </div>
       <i className="lp-prog" aria-hidden="true" />
@@ -97,7 +100,7 @@ function LaneMap({ label, t }) {
     return { ...m, d: `M${HUB.x} ${HUB.y} Q${cx} ${cy} ${m.x} ${m.y}`, mid: [(HUB.x + 2 * cx + m.x) / 4, (HUB.y + 2 * cy + m.y) / 4] };
   });
   return (
-    <svg className="lp-map" viewBox="0 0 580 400" role="img" aria-label={label}>
+    <svg className="lp-map" viewBox="30 28 530 345" role="img" aria-label={label}>
       <defs><radialGradient id="lpglow"><stop offset="0" stopColor="#e3b341" stopOpacity=".35" /><stop offset="1" stopColor="#e3b341" stopOpacity="0" /></radialGradient></defs>
       <circle cx={HUB.x} cy={HUB.y} r="86" fill="url(#lpglow)" />
       <circle className="hub-ring" cx={HUB.x} cy={HUB.y} r="30" fill="none" stroke="#e3b341" strokeWidth="1.5" />
@@ -112,7 +115,7 @@ function LaneMap({ label, t }) {
       }))}
       {lanes.map((l, i) => (
         <g key={l.k} className="node" style={{ '--i': i }}><circle cx={l.x} cy={l.y} r="26" fill="#0b3a42" stroke="#e3b341" strokeWidth="1.6" />
-          <text x={l.x} y={l.y - 2} textAnchor="middle" fontSize="10" fontWeight="700" fill="#fff" fontFamily="var(--font-display)">{l.k === 'PACIFIC ASIA' ? 'PAC. ASIA' : l.k}</text>
+          <text x={l.x} y={l.y - 2} textAnchor="middle" fontSize={l.k === 'PACIFIC ASIA' ? 8.5 : 10} fontWeight="700" fill="#fff" fontFamily="var(--font-display)">{l.k === 'PACIFIC ASIA' ? 'PAC. ASIA' : l.k}</text>
           <text x={l.x} y={l.y + 12} textAnchor="middle" fontSize="10" fill="#a9d6d4">${l.s}</text></g>))}
       <circle cx={HUB.x} cy={HUB.y} r="30" fill="#06232a" stroke="#e3b341" strokeWidth="2.5" />
       <path d={`M${HUB.x - 12} ${HUB.y + 7}h16V${HUB.y - 8}h-16zM${HUB.x + 4} ${HUB.y - 3}h6l4 5v5h-10z`} fill="none" stroke="#e3b341" strokeWidth="1.8" strokeLinejoin="round" />

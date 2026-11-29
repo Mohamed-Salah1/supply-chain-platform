@@ -1,34 +1,23 @@
-import { D } from '../dataset.js';
 import { byDict, groupAgg, metrics, sortBy, total } from './common.js';
 
-export function sales(idx) {
-  // discount buckets (0-4%, 5-9%, ...)
-  const buckets = 6;
-  const dg = groupAgg(idx, (i) => Math.min(buckets - 1, Math.floor(D.c.discount[i] * 100 / 5 + 1e-6)), buckets);
-  const discount = Array.from({ length: buckets }, (_, k) => ({ name: `${k * 5}-${k * 5 + 4}%`, ...metrics(dg, k) })).filter((x) => x.items);
-  // quarterly
-  const qg = groupAgg(idx, D.c.qk, D.years * 4);
-  const quarterly = [];
-  for (let k = 0; k < D.years * 4; k++) if (qg.A.items[k]) quarterly.push({ name: `${D.baseYear + Math.floor(k / 4)} Q${(k % 4) + 1}`, ...metrics(qg, k) });
-  // market x segment margin matrix
-  const nm = D.dicts.market.length, ns = D.dicts.segment.length;
-  const mg = groupAgg(idx, (i) => D.c.market[i] * ns + D.c.segment[i], nm * ns);
-  const matrix = [];
-  for (let a = 0; a < nm; a++) for (let b = 0; b < ns; b++) {
-    const k = a * ns + b; if (mg.A.items[k]) matrix.push({ market: D.dicts.market[a], segment: D.dicts.segment[b], ...metrics(mg, k) });
-  }
-  const prod = byDict(idx, 'product');
-  prod.forEach((p) => { p.category = String(D.dicts.category[D.productCategory[D.dicts.product.indexOf(p.name)]]); });
-  const cats = byDict(idx, 'category');
+export async function sales(sel) {
+  const buckets = 6; // discount buckets 0-4%, 5-9%, ... 25%+
+  const [dg, qg, mg, kpis, byRegion, cats, bySegment, byDepartment, byPayType, prod] = await Promise.all([
+    groupAgg(sel, [`least(${buckets - 1}, floor(discount_rate * 100 / 5 + 1e-6))::int`]),
+    groupAgg(sel, ['yr * 4 + qtr - 1']),
+    groupAgg(sel, ['market', 'customer_segment']),
+    total(sel, { orders: true }),
+    byDict(sel, 'region'), byDict(sel, 'category'), byDict(sel, 'segment'), byDict(sel, 'department'), byDict(sel, 'payType'),
+    byDict(sel, 'product', { extra: ['min(category_name) as category'] }),
+  ]);
+  const discount = dg.sort((a, b) => a.k0 - b.k0).map((r) => ({ name: `${r.k0 * 5}-${r.k0 * 5 + 4}%`, ...metrics(r) }));
+  const quarterly = qg.sort((a, b) => a.k0 - b.k0).map((r) => ({ name: `${Math.floor(r.k0 / 4)} Q${(r.k0 % 4) + 1}`, ...metrics(r) }));
+  const matrix = mg.sort((a, b) => String(a.k0).localeCompare(String(b.k0)) || String(a.k1).localeCompare(String(b.k1)))
+    .map((r) => ({ market: r.k0, segment: r.k1, ...metrics(r) }));
   return {
-    kpis: total(idx, { orders: true }),
-    byRegion: sortBy(byDict(idx, 'region'), 'sales'),
-    categories: sortBy(cats, 'sales'),
-    bySegment: sortBy(byDict(idx, 'segment'), 'sales'),
-    byDepartment: sortBy(byDict(idx, 'department'), 'sales'),
-    byPayType: sortBy(byDict(idx, 'payType'), 'sales'),
-    discount, quarterly, matrix,
-    products: sortBy(prod, 'sales'),
+    kpis, byRegion: sortBy(byRegion, 'sales'), categories: sortBy(cats, 'sales'), bySegment: sortBy(bySegment, 'sales'),
+    byDepartment: sortBy(byDepartment, 'sales'), byPayType: sortBy(byPayType, 'sales'),
+    discount, quarterly, matrix, products: sortBy(prod, 'sales'),
     topLossCategories: sortBy(cats.filter((c) => c.lossAmt < 0), 'lossAmt', 1).slice(0, 10),
   };
 }
