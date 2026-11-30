@@ -64,8 +64,8 @@ api.post('/analytics/:page', requireAuth, (req, res, next) => {
 }, wrap(async (req, res) => {
   const scope = scopeOf(req.user), filters = sanitizeFilters(req.body?.filters);
   const sel = select(scope, filters);
-  // same scope + filters + page => same answer; keep it for a minute (cleared by every data import)
-  const out = await cached(`${req.params.page}|${D.loadedAt}|${JSON.stringify([scope, filters])}`, 60000, async () => {
+  // same scope + filters + page => same answer; keep it for 5 minutes (cleared by every data import)
+  const out = await cached(`${req.params.page}|${D.version}|${JSON.stringify([scope, filters])}`, 300000, async () => {
     const [rows, data] = await Promise.all([countRows(sel), PAGE_FN[req.params.page](sel)]);
     return { rows, data };
   });

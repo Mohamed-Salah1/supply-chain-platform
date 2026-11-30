@@ -18,7 +18,7 @@ const en = {
 
   'ad.tab.data': 'Data',
   'ad.d.status': 'Dataset status', 'ad.d.statusNote': 'What the dashboards are reading right now.', 'ad.d.source': 'Source', 'ad.d.db': 'Database', 'ad.d.bundled': 'Bundled snapshot (no database)',
-  'ad.d.rows': 'Rows in memory', 'ad.d.range': 'Order dates', 'ad.d.loaded': 'Loaded at', 'ad.d.dbrows': 'Rows in database', 'ad.d.lastImport': 'Last import',
+  'ad.d.rows': 'Rows available', 'ad.d.range': 'Order dates', 'ad.d.loaded': 'Loaded at', 'ad.d.dbrows': 'Rows in database', 'ad.d.lastImport': 'Last import',
   'ad.d.nodb': 'No database is connected, so data cannot be imported. Set DATABASE_URL (Supabase) and restart the server.', 'ad.d.empty': 'The database is empty. Load the bundled dataset to start.', 'ad.d.seed': 'Load bundled dataset', 'ad.d.seeded': 'Bundled dataset loaded into the database.',
   'ad.d.reload': 'Reload from database', 'ad.d.reloaded': 'Dataset reloaded.',
   'ad.d.import': 'Import new data', 'ad.d.importNote': 'Upload a CSV with the DataCo columns. Rows are checked first; nothing is written until you confirm.', 'ad.d.choose': 'Choose a CSV file',

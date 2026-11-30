@@ -52,7 +52,7 @@ const DIM_SRC = {
 const byValue = (a, b) => String(a).localeCompare(String(b));
 
 /** Metadata shared by all modules. Replaced in place on every (re)load so imports of `D` stay valid. */
-export const D = { n: 0, dicts: { year: [] }, dateRange: { from: null, to: null }, source: 'database', loadedAt: 0 };
+export const D = { n: 0, dicts: { year: [] }, dateRange: { from: null, to: null }, source: 'database', loadedAt: 0, version: '' };
 
 export async function dbRowCount() { return (await db.query('select count(*)::int c from order_items')).rows[0].c; }
 
@@ -71,14 +71,16 @@ export async function loadDataset() {
   dicts.year = dicts.year.map(Number).sort((a, b) => a - b);
   dicts.quarter = [1, 2, 3, 4]; dicts.month = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   const s = stat.rows[0];
-  D.dicts = dicts; D.n = s.n; D.dateRange = { from: s.f, to: s.t }; D.loadedAt = Date.now();
-  console.log(`[data] ${D.n.toLocaleString()} order items (${D.dateRange.from} -> ${D.dateRange.to}) read from ${db.driver()}`);
+  const version = `${s.n}|${s.f}|${s.t}|${dicts.year.join(',')}`;
+  const changed = version !== D.version;
+  D.dicts = dicts; D.n = s.n; D.dateRange = { from: s.f, to: s.t }; D.loadedAt = Date.now(); D.version = version;
+  if (changed) console.log(`[data] ${D.n.toLocaleString()} order items (${D.dateRange.from} -> ${D.dateRange.to}) available in ${db.driver()}`);
   return D;
 }
 export const reloadDataset = async () => { const { clearCache } = await import('./cache.js'); clearCache(); return loadDataset(); };
 
 /** Cheap guard used before every API request: refreshes the metadata when it is older than `ttl` ms (other instances may have imported data). */
-export async function ensureDataset(ttl = 60000) {
+export async function ensureDataset(ttl = 300000) {
   if (D.loadedAt && Date.now() - D.loadedAt < ttl) return D;
   if (!loading) loading = loadDataset().finally(() => { loading = null; });
   try { await loading; } catch (e) { if (!D.loadedAt) throw e; console.error('[data] refresh failed, using cached metadata:', e.message); D.loadedAt = Date.now(); }
